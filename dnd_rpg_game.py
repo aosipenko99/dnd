@@ -3,128 +3,98 @@ import random
 import math
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                              QHBoxLayout, QLabel, QPushButton, QTextEdit, 
-                             QFrame, QScrollArea, QSizePolicy, QMessageBox)
-from PyQt6.QtGui import (QPainter, QColor, QPen, QBrush, QFont, QPolygon, 
-                         QFontDatabase, QFontMetrics, QIcon)
-from PyQt6.QtCore import Qt, QPointF, QRect, QTimer
+                             QGridLayout, QFrame, QScrollArea, QDialog, QListWidget, QMessageBox)
+from PyQt6.QtCore import Qt, QTimer, QRectF, QPointF
+from PyQt6.QtGui import QPainter, QColor, QPen, QBrush, QFont, QPolygonF, QFontMetrics
 
 # --- КОНСТАНТЫ И НАСТРОЙКИ ---
 WINDOW_WIDTH = 1200
 WINDOW_HEIGHT = 800
-CELL_SIZE = 40
+GRID_SIZE = 40
 MAP_WIDTH = 20
 MAP_HEIGHT = 15
-GRID_COLOR = QColor(50, 50, 50)
-WALL_COLOR = QColor(30, 30, 40)
-FLOOR_COLOR = QColor(20, 20, 25)
-PLAYER1_COLOR = QColor(50, 100, 255) # Синий
-PLAYER2_COLOR = QColor(255, 80, 80)  # Красный
-ENEMY_COLOR = QColor(200, 50, 50)    # Темно-красный
-GOLD_COLOR = QColor(255, 215, 0)     # Золотой
-TEXT_COLOR = QColor(220, 220, 220)
+
+COLORS = {
+    'bg': QColor(30, 30, 30),
+    'grid': QColor(50, 50, 50),
+    'player1': QColor(60, 100, 255), # Синий
+    'player2': QColor(255, 80, 80),  # Красный
+    'enemy': QColor(200, 50, 50),    # Темно-красный
+    'wall': QColor(100, 100, 100),
+    'floor': QColor(40, 40, 40),
+    'text': QColor(220, 220, 220),
+    'highlight': QColor(255, 255, 100, 100)
+}
 
 class Character:
-    def __init__(self, name, char_class, is_player=True):
+    def __init__(self, name, char_class, is_player=True, x=1, y=1):
         self.name = name
         self.char_class = char_class
         self.is_player = is_player
-        self.max_hp = 100
-        self.hp = 100
-        self.max_mp = 50
-        self.mp = 50
-        self.strength = 10
-        self.agility = 10
-        self.intelligence = 10
-        self.level = 1
-        self.exp = 0
-        self.x = 1
-        self.y = 1
-        self.inventory = ["Зелье лечения"]
-        self.abilities = []
-        
-        # Настройка классов
-        if char_class == "Воин":
-            self.max_hp = 120
-            self.strength = 15
-            self.abilities = ["Мощный удар", "Защитная стойка"]
-        elif char_class == "Маг":
-            self.max_mp = 80
-            self.intelligence = 15
-            self.abilities = ["Огненный шар", "Ледяная стрела"]
-        elif char_class == "Плут":
-            self.agility = 15
-            self.abilities = ["Скрытая атака", "Уворот"]
-        elif char_class == "Жрец":
-            self.max_mp = 70
-            self.intelligence = 12
-            self.strength = 12
-            self.abilities = ["Лечение", "Святой свет"]
-            
+        self.x = x
+        self.y = y
+        self.max_hp = 100 if char_class == "Воин" else 80
         self.hp = self.max_hp
-        self.mp = self.max_mp
+        self.mp = 50 if char_class == "Маг" else 20
+        self.max_mp = self.mp
+        self.strength = 16 if char_class == "Воин" else 10
+        self.dexterity = 12 if char_class == "Плут" else 10
+        self.intelligence = 16 if char_class == "Маг" else 10
+        self.abilities = self.get_abilities()
+        self.inventory = ["Зелье лечения", "Факел"]
+        self.dead = False
 
-    def roll_die(self, sides=20):
-        return random.randint(1, sides)
+    def get_abilities(self):
+        if self.char_class == "Воин":
+            return ["Атака мечом", "Щит", "Рывок", "Мощный удар"]
+        elif self.char_class == "Маг":
+            return ["Огненный шар", "Лечение", "Щит магии", "Молния"]
+        elif self.char_class == "Плут":
+            return ["Удар в спину", "Скрытность", "Отравленный клинок", "Побег"]
+        else: # Жрец
+            return ["Удар булавой", "Божественное лечение", "Святость", "Воскрешение"]
 
     def take_damage(self, amount):
         self.hp -= amount
-        if self.hp < 0: self.hp = 0
+        if self.hp <= 0:
+            self.hp = 0
+            self.dead = True
 
     def heal(self, amount):
-        self.hp += amount
-        if self.hp > self.max_hp: self.hp = self.max_hp
+        self.hp = min(self.hp + amount, self.max_hp)
 
 class GameMap:
     def __init__(self, width, height):
         self.width = width
         self.height = height
-        self.grid = [[0 for _ in range(width)] for _ in range(height)] # 0 - пол, 1 - стена
-        self.entities = []
-        self.enemies = []
-        self.loot = []
+        self.grid = [[0 for _ in range(width)] for _ in range(height)] # 0: пол, 1: стена
         self.generate_dungeon()
 
     def generate_dungeon(self):
-        # Простая генерация комнат и коридоров
+        # Простая генерация: границы - стены, внутри случайно
         for y in range(self.height):
             for x in range(self.width):
                 if x == 0 or x == self.width - 1 or y == 0 or y == self.height - 1:
                     self.grid[y][x] = 1
-                elif random.random() < 0.2:
-                    self.grid[y][x] = 1
+                else:
+                    self.grid[y][x] = 1 if random.random() < 0.2 else 0
         
-        # Очистка центра для старта
-        for y in range(1, 5):
-            for x in range(1, 5):
-                self.grid[y][x] = 0
-                
-        # Добавление врагов и лута
-        for _ in range(5):
-            ex, ey = random.randint(2, self.width-3), random.randint(2, self.height-3)
-            if self.grid[ey][ex] == 0:
-                self.enemies.append({"x": ex, "y": ey, "hp": 50, "name": "Гоблин"})
-        
-        for _ in range(3):
-            lx, ly = random.randint(2, self.width-3), random.randint(2, self.height-3)
-            if self.grid[ly][lx] == 0:
-                self.loot.append({"x": lx, "y": ly, "type": "gold", "value": 50})
-
-    def is_walkable(self, x, y):
-        if x < 0 or x >= self.width or y < 0 or y >= self.height:
-            return False
-        if self.grid[y][x] == 1:
-            return False
-        # Проверка на столкновение с другими сущностями можно добавить здесь
-        return True
+        # Очищаем центр для старта
+        center_x, center_y = self.width // 2, self.height // 2
+        for y in range(center_y - 2, center_y + 3):
+            for x in range(center_x - 2, center_x + 3):
+                if 0 <= y < self.height and 0 <= x < self.width:
+                    self.grid[y][x] = 0
 
 class MapWidget(QWidget):
-    def __init__(self, game_map, players, enemies):
+    def __init__(self, game_map, characters, enemies, items):
         super().__init__()
         self.game_map = game_map
-        self.players = players
+        self.characters = characters
         self.enemies = enemies
-        self.setMinimumSize(MAP_WIDTH * CELL_SIZE, MAP_HEIGHT * CELL_SIZE)
-        self.setMaximumSize(MAP_WIDTH * CELL_SIZE, MAP_HEIGHT * CELL_SIZE)
+        self.items = items
+        self.setFixedSize(MAP_WIDTH * GRID_SIZE, MAP_HEIGHT * GRID_SIZE)
+        self.setStyleSheet("background-color: #1e1e1e;")
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -133,327 +103,325 @@ class MapWidget(QWidget):
         # Рисуем карту
         for y in range(self.game_map.height):
             for x in range(self.game_map.width):
-                rect = QRect(x * CELL_SIZE, y * CELL_SIZE, CELL_SIZE, CELL_SIZE)
+                rect = QRectF(x * GRID_SIZE, y * GRID_SIZE, GRID_SIZE, GRID_SIZE)
                 if self.game_map.grid[y][x] == 1:
-                    painter.setBrush(QBrush(WALL_COLOR))
-                    painter.setPen(QPen(WALL_COLOR.darker(120)))
+                    painter.setBrush(QBrush(COLORS['wall']))
+                    painter.setPen(Qt.PenStyle.NoPen)
                 else:
-                    painter.setBrush(QBrush(FLOOR_COLOR))
-                    painter.setPen(QPen(GRID_COLOR))
+                    painter.setBrush(QBrush(COLORS['floor']))
+                    painter.setPen(QPen(COLORS['grid'], 1))
                 painter.drawRect(rect)
 
-        # Рисуем лут
-        for item in self.game_map.loot:
-            cx = item["x"] * CELL_SIZE + CELL_SIZE // 2
-            cy = item["y"] * CELL_SIZE + CELL_SIZE // 2
-            painter.setBrush(QBrush(GOLD_COLOR))
-            painter.setPen(QPen(GOLD_COLOR))
+        # Рисуем предметы (сокровища)
+        for item in self.items:
+            cx = item['x'] * GRID_SIZE + GRID_SIZE // 2
+            cy = item['y'] * GRID_SIZE + GRID_SIZE // 2
+            painter.setBrush(QBrush(QColor(255, 215, 0))) # Золото
             painter.drawEllipse(QPointF(cx, cy), 8, 8)
 
         # Рисуем врагов (треугольники)
         for enemy in self.enemies:
-            if enemy["hp"] > 0:
-                cx = enemy["x"] * CELL_SIZE + CELL_SIZE // 2
-                cy = enemy["y"] * CELL_SIZE + CELL_SIZE // 2
-                poly = QPolygon()
-                poly.append(QPointF(cx, cy - 15))
-                poly.append(QPointF(cx - 12, cy + 12))
-                poly.append(QPointF(cx + 12, cy + 12))
-                painter.setBrush(QBrush(ENEMY_COLOR))
-                painter.setPen(QPen(ENEMY_COLOR.darker()))
-                painter.drawPolygon(poly)
+            if enemy.dead: continue
+            cx = enemy.x * GRID_SIZE + GRID_SIZE // 2
+            cy = enemy.y * GRID_SIZE + GRID_SIZE // 2
+            poly = QPolygonF()
+            poly.append(QPointF(cx, cy - 15))
+            poly.append(QPointF(cx - 12, cy + 12))
+            poly.append(QPointF(cx + 12, cy + 12))
+            painter.setBrush(QBrush(COLORS['enemy']))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawPolygon(poly)
 
         # Рисуем игроков (круги)
-        for i, player in enumerate(self.players):
-            if player.hp > 0:
-                cx = player.x * CELL_SIZE + CELL_SIZE // 2
-                cy = player.y * CELL_SIZE + CELL_SIZE // 2
-                color = PLAYER1_COLOR if i == 0 else PLAYER2_COLOR
-                painter.setBrush(QBrush(color))
-                painter.setPen(QPen(color.darker(), 2))
-                painter.drawEllipse(QPointF(cx, cy), 15, 15)
-                
-                # Полоска здоровья над игроком
-                hp_percent = player.hp / player.max_hp
-                bar_width = 30
-                bar_height = 4
-                bar_x = cx - bar_width // 2
-                bar_y = cy - 25
-                
-                # Фон полоски
-                painter.setBrush(QBrush(Qt.GlobalColor.black))
-                painter.drawRect(int(bar_x), int(bar_y), bar_width, bar_height)
-                
-                # Здоровье
-                painter.setBrush(QBrush(QColor(0, 255, 0) if hp_percent > 0.5 else QColor(255, 0, 0)))
-                painter.drawRect(int(bar_x), int(bar_y), int(bar_width * hp_percent), bar_height)
+        for char in self.characters:
+            if char.dead: continue
+            cx = char.x * GRID_SIZE + GRID_SIZE // 2
+            cy = char.y * GRID_SIZE + GRID_SIZE // 2
+            color = COLORS['player1'] if char.name == "Игрок 1" else COLORS['player2']
+            painter.setBrush(QBrush(color))
+            painter.setPen(QPen(Qt.GlobalColor.white, 2))
+            painter.drawEllipse(QPointF(cx, cy), 14, 14)
 
 class CharacterCard(QFrame):
-    def __init__(self, character, color):
+    def __init__(self, character):
         super().__init__()
         self.character = character
-        self.setStyleSheet(f"background-color: #333; border: 2px solid {color.name()}; border-radius: 10px; color: white;")
-        self.initUI()
-
-    def initUI(self):
+        self.setStyleSheet("QFrame { background-color: #2b2b2b; border: 1px solid #555; border-radius: 5px; color: white; }")
         layout = QVBoxLayout()
-        layout.setSpacing(5)
         
-        title = QLabel(f"<h3>{self.character.name}</h3>")
+        title = QLabel(f"<b>{character.name}</b> ({character.char_class})")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(title)
-        
-        info = QLabel(f"Класс: {self.character.char_class}<br>Уровень: {self.character.level}")
-        info.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(info)
-        
-        self.hp_label = QLabel(f"HP: {self.character.hp}/{self.character.max_hp}")
+
+        self.hp_label = QLabel(f"HP: {character.hp}/{character.max_hp}")
+        self.mp_label = QLabel(f"MP: {character.mp}/{character.max_mp}")
         layout.addWidget(self.hp_label)
-        
-        self.mp_label = QLabel(f"MP: {self.character.mp}/{self.character.max_mp}")
         layout.addWidget(self.mp_label)
-        
-        stats = QLabel(f"Сила: {self.character.strength}<br>Ловкость: {self.character.agility}<br>Инт: {self.character.intelligence}")
-        layout.addWidget(stats)
-        
-        abilities = ", ".join(self.character.abilities)
-        abil_label = QLabel(f"<b>Навыки:</b><br>{abilities}")
-        abil_label.setWordWrap(True)
-        layout.addWidget(abil_label)
-        
-        items = ", ".join(self.character.inventory)
-        inv_label = QLabel(f"<b>Инвентарь:</b><br>{items}")
-        inv_label.setWordWrap(True)
-        layout.addWidget(inv_label)
-        
+
+        self.abilities_btn = QPushButton("Способности")
+        # ИСПРАВЛЕНО: Правильное подключение сигнала в PyQt6
+        self.abilities_btn.clicked.connect(self.show_abilities)
+        layout.addWidget(self.abilities_btn)
+
+        self.items_btn = QPushButton("Предметы")
+        self.items_btn.clicked.connect(self.show_items)
+        layout.addWidget(self.items_btn)
+
         self.setLayout(layout)
         self.update_stats()
 
     def update_stats(self):
         self.hp_label.setText(f"HP: {self.character.hp}/{self.character.max_hp}")
         self.mp_label.setText(f"MP: {self.character.mp}/{self.character.max_mp}")
-        items = ", ".join(self.character.inventory)
-        self.findChild(QLabel, None) # Хак для обновления, в реальном проекте лучше использовать сигналы
-        # Простое обновление текста инвентаря (находим последний QLabel)
-        widgets = self.findChildren(QLabel)
-        if len(widgets) > 5:
-             widgets[-1].setText(f"<b>Инвентарь:</b><br>{items}")
+        if self.character.dead:
+            self.hp_label.setStyleSheet("color: red; font-weight: bold;")
+            self.hp_label.setText("ПОГИБ")
+
+    def show_abilities(self):
+        abilities = "\n".join([f"{i+1}. {a}" for i, a in enumerate(self.character.abilities)])
+        QMessageBox.information(self, f"Способности {self.character.name}", abilities)
+
+    def show_items(self):
+        items = "\n".join([f"- {item}" for item in self.character.inventory])
+        QMessageBox.information(self, f"Инвентарь {self.character.name}", items if items else "Пусто")
 
 class DnDGame(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("D&D RPG Adventure")
+        self.setWindowTitle("D&D RPG: Подземелье")
         self.setGeometry(100, 100, WINDOW_WIDTH, WINDOW_HEIGHT)
-        
-        self.players = [
-            Character("Игрок 1", "Воин"),
-            Character("Игрок 2", "Маг")
-        ]
+        self.setStyleSheet("background-color: #121212; color: white;")
+
         self.game_map = GameMap(MAP_WIDTH, MAP_HEIGHT)
-        self.current_player_idx = 0
-        self.log_messages = ["Добро пожаловать в подземелье!", "Ход игрока 1."]
-        
+        self.players = []
+        self.enemies = []
+        self.items = []
+        self.turn_index = 0
+        self.game_over = False
+
+        self.init_game()
         self.initUI()
-        self.update_map()
+
+    def init_game(self):
+        # Создаем игроков
+        p1 = Character("Игрок 1", "Воин", x=10, y=7)
+        p2 = Character("Игрок 2", "Маг", x=11, y=7)
+        self.players = [p1, p2]
+
+        # Создаем врагов
+        e1 = Character("Гоблин", "Плут", is_player=False, x=5, y=5)
+        e2 = Character("Орк", "Воин", is_player=False, x=15, y=10)
+        self.enemies = [e1, e2]
+
+        # Создаем предметы
+        self.items = [{'x': 8, 'y': 8, 'name': 'Зелье'}, {'x': 18, 'y': 3, 'name': 'Меч'}]
 
     def initUI(self):
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
         main_layout = QHBoxLayout(central_widget)
-        
+
         # Левая панель: Карта
         left_panel = QWidget()
         left_layout = QVBoxLayout(left_panel)
-        self.map_widget = MapWidget(self.game_map, self.players, self.game_map.enemies)
-        self.map_widget.setStyleSheet("background-color: #1a1a1a; border: 1px solid #555;")
-        left_layout.addWidget(self.map_widget)
+        self.map_widget = MapWidget(self.game_map, self.players, self.enemies, self.items)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(self.map_widget)
+        left_layout.addWidget(scroll)
         
         # Кнопки управления
         controls = QWidget()
         ctrl_layout = QHBoxLayout(controls)
         btn_up = QPushButton("⬆")
-        btn_down = QPushButton("⬇")
-        btn_left = QPushButton("⬅")
-        btn_right = QPushButton("➡")
-        btn_act = QPushButton("Действие (Space)")
-        
         btn_up.clicked.connect(lambda: self.move_player(0, -1))
+        btn_down = QPushButton("⬇")
         btn_down.clicked.connect(lambda: self.move_player(0, 1))
-        btn_left.connect(lambda: self.move_player(-1, 0)) # Ошибка в lambda ниже, исправим
+        btn_left = QPushButton("⬅")
         btn_left.clicked.connect(lambda: self.move_player(-1, 0))
+        btn_right = QPushButton("➡")
         btn_right.clicked.connect(lambda: self.move_player(1, 0))
-        btn_act.clicked.connect(self.perform_action)
         
-        btn_up.setFixedSize(50, 50)
-        btn_down.setFixedSize(50, 50)
-        btn_left.setFixedSize(50, 50)
-        btn_right.setFixedSize(50, 50)
-        btn_act.setFixedHeight(50)
+        btn_attack = QPushButton("⚔ Атака")
+        btn_attack.clicked.connect(self.perform_attack)
         
-        ctrl_layout.addStretch()
         ctrl_layout.addWidget(btn_up)
-        ctrl_layout.addStretch()
         ctrl_layout.addWidget(btn_left)
-        ctrl_layout.addWidget(btn_act)
-        ctrl_layout.addWidget(btn_right)
-        ctrl_layout.addStretch()
         ctrl_layout.addWidget(btn_down)
-        ctrl_layout.addStretch()
-        
+        ctrl_layout.addWidget(btn_right)
+        ctrl_layout.addWidget(btn_attack)
         left_layout.addWidget(controls)
-        
-        # Центральная панель: Лог
-        center_panel = QWidget()
-        center_layout = QVBoxLayout(center_panel)
-        self.log_display = QTextEdit()
-        self.log_display.setReadOnly(True)
-        self.log_display.setStyleSheet("background-color: #222; color: #ddd; font-family: Consolas;")
-        self.update_log()
-        center_layout.addWidget(self.log_display)
-        
-        instruction = QLabel("Управление: Стрелки - движение, Space - действие/атака, Tab - пропуск хода")
-        instruction.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        instruction.setStyleSheet("color: #aaa; padding: 5px;")
-        center_layout.addWidget(instruction)
 
-        # Правая панель: Персонажи
+        main_layout.addWidget(left_panel, stretch=2)
+
+        # Правая панель: Инфо и Лог
         right_panel = QWidget()
         right_layout = QVBoxLayout(right_panel)
-        right_layout.addWidget(QLabel("<h2>Персонажи</h2>"))
         
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll_content = QWidget()
-        self.cards_layout = QVBoxLayout(scroll_content)
-        
-        self.card1 = CharacterCard(self.players[0], PLAYER1_COLOR)
-        self.card2 = CharacterCard(self.players[1], PLAYER2_COLOR)
-        
-        self.cards_layout.addWidget(self.card1)
-        self.cards_layout.addWidget(self.card2)
-        self.cards_layout.addStretch()
-        
-        scroll.setWidget(scroll_content)
-        right_layout.addWidget(scroll)
-        
-        # Сборка главного лейаута
-        main_layout.addWidget(left_panel, 3)
-        main_layout.addWidget(center_panel, 2)
-        main_layout.addWidget(right_panel, 2)
-        
-        self.setStyleSheet("background-color: #121212;")
+        # Карточки персонажей
+        cards_layout = QHBoxLayout()
+        self.card1 = CharacterCard(self.players[0])
+        self.card2 = CharacterCard(self.players[1])
+        cards_layout.addWidget(self.card1)
+        cards_layout.addWidget(self.card2)
+        right_layout.addLayout(cards_layout)
 
-    def update_map(self):
-        self.map_widget.update()
+        # Лог событий
+        self.log_box = QTextEdit()
+        self.log_box.setReadOnly(True)
+        self.log_box.setStyleSheet("background-color: #000; color: #0f0; font-family: Consolas;")
+        self.log_box.append("=== Добро пожаловать в подземелье! ===")
+        self.log_box.append(f"Ход: {self.players[self.turn_index].name}")
+        right_layout.addWidget(QLabel("Журнал приключений:"))
+        right_layout.addWidget(self.log_box)
 
-    def update_log(self):
-        self.log_display.clear()
-        for msg in self.log_messages[-20:]:
-            self.log_display.append(msg)
-        self.log_display.verticalScrollBar().setValue(self.log_display.verticalScrollBar().maximum())
+        main_layout.addWidget(right_panel, stretch=1)
 
-    def add_log(self, message):
-        self.log_messages.append(message)
-        self.update_log()
+    def log(self, message):
+        self.log_box.append(message)
+        self.log_box.verticalScrollBar().setValue(self.log_box.verticalScrollBar().maximum())
 
     def move_player(self, dx, dy):
-        player = self.players[self.current_player_idx]
-        new_x = player.x + dx
-        new_y = player.y + dy
+        if self.game_over: return
         
-        if self.game_map.is_walkable(new_x, new_y):
-            # Проверка на врага
-            enemy_hit = None
-            for enemy in self.game_map.enemies:
-                if enemy["hp"] > 0 and enemy["x"] == new_x and enemy["y"] == new_y:
-                    enemy_hit = enemy
-                    break
-            
-            if enemy_hit:
-                self.add_log(f"{player.name} пытается атаковать {enemy_hit['name']}!")
-                self.combat_round(player, enemy_hit)
-            else:
-                player.x = new_x
-                player.y = new_y
-                self.add_log(f"{player.name} переместился.")
-                self.check_loot(player)
-            
-            self.switch_turn()
-            self.update_map()
-            self.update_cards()
-        else:
-            self.add_log("Нельзя пройти сквозь стены!")
+        current_char = self.players[self.turn_index]
+        new_x = current_char.x + dx
+        new_y = current_char.y + dy
 
-    def check_loot(self, player):
-        for i, item in enumerate(self.game_map.loot):
-            if item["x"] == player.x and item["y"] == player.y:
-                if item["type"] == "gold":
-                    player.inventory.append(f"Золото ({item['value']})")
-                    self.add_log(f"{player.name} нашел золото: {item['value']}!")
-                self.game_map.loot.pop(i)
-                self.update_map()
+        # Проверка границ и стен
+        if not (0 <= new_x < self.game_map.width and 0 <= new_y < self.game_map.height):
+            self.log("Нельзя выйти за пределы карты.")
+            return
+        if self.game_map.grid[new_y][new_x] == 1:
+            self.log("Там стена!")
+            return
+        
+        # Проверка на других персонажей
+        for p in self.players:
+            if p != current_char and p.x == new_x and p.y == new_y:
+                self.log("Там стоит другой игрок.")
+                return
+        for e in self.enemies:
+            if not e.dead and e.x == new_x and e.y == new_y:
+                self.log("Там враг! Используйте атаку.")
+                return
+
+        # Движение
+        current_char.x = new_x
+        current_char.y = new_y
+        self.log(f"{current_char.name} переместился на ({new_x}, {new_y}).")
+        
+        # Проверка предметов
+        for item in self.items[:]:
+            if item['x'] == new_x and item['y'] == new_y:
+                current_char.inventory.append(item['name'])
+                self.items.remove(item)
+                self.log(f"Подобрал предмет: {item['name']}!")
+
+        self.next_turn()
+
+    def perform_attack(self):
+        if self.game_over: return
+        current_char = self.players[self.turn_index]
+        
+        # Ищем врага рядом
+        target = None
+        for e in self.enemies:
+            if e.dead: continue
+            dist = abs(e.x - current_char.x) + abs(e.y - current_char.y)
+            if dist <= 2: # Дистанция атаки
+                target = e
                 break
+        
+        if not target:
+            self.log("Нет врагов в радиусе атаки!")
+            return
 
-    def combat_round(self, player, enemy):
-        roll = player.roll_die()
-        damage = 0
-        if roll >= 10:
-            damage = max(5, player.strength + player.roll_die(6))
-            enemy["hp"] -= damage
-            self.add_log(f"Атака успешна! Нанесено {damage} урона.")
-            if enemy["hp"] <= 0:
-                self.add_log(f"{enemy['name']} повержен!")
-                player.exp += 50
+        # Бросок кубика
+        roll = random.randint(1, 20)
+        bonus = current_char.strength if current_char.char_class == "Воин" else current_char.dexterity
+        total = roll + bonus
+        
+        self.log(f"{current_char.name} атакует {target.name}. Бросок: {roll} + {bonus} = {total}")
+
+        if roll == 20 or total >= 15:
+            dmg = random.randint(10, 20) + (bonus // 2)
+            if roll == 20:
+                dmg *= 2
+                self.log("КРИТИЧЕСКИЙ УДАР!")
+            target.take_damage(dmg)
+            self.log(f"Нанесено {dmg} урона!")
+            if target.dead:
+                self.log(f"{target.name} погиб!")
         else:
-            self.add_log(f"Атака промахнулась (выпало {roll}).")
+            self.log("Промах!")
+
+        self.next_turn()
+
+    def enemy_turn(self):
+        for enemy in self.enemies:
+            if enemy.dead: continue
+            
+            # Простой ИИ: идти к ближайшему игроку
+            targets = [p for p in self.players if not p.dead]
+            if not targets: continue
+            
+            nearest = min(targets, key=lambda p: abs(p.x - enemy.x) + abs(p.y - enemy.y))
+            dist = abs(nearest.x - enemy.x) + abs(nearest.y - enemy.y)
+            
+            if dist <= 1:
+                # Атака
+                roll = random.randint(1, 20)
+                if roll + enemy.strength >= 12:
+                    dmg = random.randint(5, 12)
+                    nearest.take_damage(dmg)
+                    self.log(f"{enemy.name} атакует {nearest.name} и наносит {dmg} урона!")
+                    if nearest.dead:
+                        self.log(f"{nearest.name} ПОГИБ!")
+                        self.check_game_over()
+                else:
+                    self.log(f"{enemy.name} промахнулся по {nearest.name}.")
+            else:
+                # Движение
+                dx = 0 if nearest.x == enemy.x else (1 if nearest.x > enemy.x else -1)
+                dy = 0 if nearest.y == enemy.y else (1 if nearest.y > enemy.y else -1)
+                
+                # Попытка двигаться по X или Y
+                new_x, new_y = enemy.x + dx, enemy.y
+                if self.game_map.grid[new_y][new_x] == 0 and not any((p.x == new_x and p.y == new_y) for p in self.players if not p.dead):
+                    enemy.x = new_x
+                else:
+                    new_x, new_y = enemy.x, enemy.y + dy
+                    if self.game_map.grid[new_y][new_x] == 0 and not any((p.x == new_x and p.y == new_y) for p in self.players if not p.dead):
+                        enemy.y = new_y
+
+    def next_turn(self):
+        if self.game_over: return
         
-        # Ответный удар врага если он жив
-        if enemy["hp"] > 0:
-            enemy_roll = enemy.get("roll", 10) # Упрощенно
-            if enemy_roll >= 8:
-                dmg_taken = max(2, 5 + random.randint(0, 4))
-                player.take_damage(dmg_taken)
-                self.add_log(f"{enemy['name']} контратакует! Вы получили {dmg_taken} урона.")
-                if player.hp <= 0:
-                    self.add_log(f"{player.name} погиб!")
-                    QMessageBox.critical(self, "Game Over", f"{player.name} погиб в бою.")
+        self.turn_index = (self.turn_index + 1) % len(self.players)
         
-        self.update_cards()
-
-    def perform_action(self):
-        player = self.players[self.current_player_idx]
-        self.add_log(f"{player.name} использует способность или ждет...")
-        # Здесь можно добавить логику выбора способности
-        self.switch_turn()
-
-    def switch_turn(self):
-        self.current_player_idx = 1 - self.current_player_idx
-        next_p = self.players[self.current_player_idx]
-        self.add_log(f"--- Ход игрока: {next_p.name} ---")
-        self.update_cards() # Чтобы подсветить текущего игрока можно добавить визуальный эффект
-
-    def update_cards(self):
+        # Обновляем UI
         self.card1.update_stats()
         self.card2.update_stats()
+        self.map_widget.update()
+        
+        current_name = self.players[self.turn_index].name
+        self.log(f"--- Ход: {current_name} ---")
+        
+        # Ход врагов после хода второго игрока
+        if self.turn_index == 0:
+            QTimer.singleShot(1000, self.enemy_turn) # Небольшая задержка для читаемости
 
-    def keyPressEvent(self, event):
-        if event.key() == Qt.Key.Key_Up:
-            self.move_player(0, -1)
-        elif event.key() == Qt.Key.Key_Down:
-            self.move_player(0, 1)
-        elif event.key() == Qt.Key.Key_Left:
-            self.move_player(-1, 0)
-        elif event.key() == Qt.Key.Key_Right:
-            self.move_player(1, 0)
-        elif event.key() == Qt.Key.Key_Space:
-            self.perform_action()
-        elif event.key() == Qt.Key.Key_Tab:
-            self.switch_turn()
+    def check_game_over(self):
+        alive_players = [p for p in self.players if not p.dead]
+        if not alive_players:
+            self.game_over = True
+            QMessageBox.critical(self, "Game Over", "Все герои погибли. Приключение окончено.")
+            sys.exit()
 
 def main():
     app = QApplication(sys.argv)
-    
-    # Шрифт (опционально)
+    # Шрифт по умолчанию
     font = QFont("Segoe UI", 10)
     app.setFont(font)
     
