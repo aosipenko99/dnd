@@ -308,7 +308,7 @@ class GameWindow(QMainWindow):
         main_layout = QHBoxLayout(main_widget)
         
         # Create splitter for resizable panels
-        splitter = QSplitter(Qt.Horizontal)
+        splitter = QSplitter(Qt.Orientation.Horizontal)
         main_layout.addWidget(splitter)
         
         # Left panel - Game log and input
@@ -402,7 +402,7 @@ class GameWindow(QMainWindow):
         map_widget = QWidget()
         map_layout = QVBoxLayout(map_widget)
         self.map_display = QLabel()
-        self.map_display.setAlignment(Qt.AlignCenter)
+        self.map_display.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.map_display.setStyleSheet("""
             QLabel {
                 background-color: #0d1b2a;
