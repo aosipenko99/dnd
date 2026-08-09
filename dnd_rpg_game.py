@@ -2,17 +2,17 @@
 # -*- coding: utf-8 -*-
 """
 D&D Style Text RPG - Desktop Application
-Master of Dungeons game for 2 players with PyQt5 GUI
+Master of Dungeons game for 2 players with PyQt6 GUI
 """
 
 import sys
 import random
-from PyQt5.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
+from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                              QHBoxLayout, QTextEdit, QLineEdit, QPushButton, 
                              QLabel, QGroupBox, QGridLayout, QScrollArea, 
                              QSplitter, QFrame, QTabWidget)
-from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QFont, QColor, QPalette
+from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtGui import QFont, QColor, QPalette
 
 
 class Character:
